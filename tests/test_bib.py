@@ -2609,6 +2609,28 @@ def test_a_missing_sudo_credential_is_named_before_the_download_starts(
     assert calls == []
 
 
+def test_a_build_stopped_by_its_checks_writes_no_password_down(monkeypatch, tmp_path):
+    # A saved password wins over BIB_VM_PASSWORD, so that a built guest keeps the one
+    # it was built with. The first try without a sudo credential saved "admin" before
+    # it stopped, and the second try with BIB_VM_PASSWORD=random built the guest with
+    # "admin" all the same.
+    monkeypatch.setattr(bib, "COMPILED", True)
+    monkeypatch.setattr(bib, "sudo_is_cached", lambda: False)
+    with pytest.raises(bib.Failure, match="Nothing has been downloaded yet"):
+        bib._create_offline("tart", bib.VmConfig())
+    assert not bib.CREDENTIALS.exists()
+    # The fallback path stops before it writes, too.
+    monkeypatch.setattr(bib, "find_packer", lambda: "packer")
+    monkeypatch.setattr(bib, "PACKER_TEMPLATE", tmp_path / "missing.pkr.hcl")
+    with pytest.raises(bib.Failure, match="template is missing"):
+        bib._create_with_packer("tart", bib.VmConfig())
+    assert not bib.CREDENTIALS.exists()
+    # So the choice made for the next try is the one that counts.
+    monkeypatch.setenv("BIB_VM_PASSWORD", "random")
+    password = bib.guest_password(create=True)
+    assert password != bib.DEFAULT_VM_PASSWORD and len(password) == 24
+
+
 def test_a_second_account_on_the_same_uid_is_refused(tmp_path, monkeypatch):
     # uid is fixed at 501, so 'BIB_VM_USER=bob bib vm prepare' over a guest built as
     # 'admin' would give bob full access to admin's home, Chrome profile and login
