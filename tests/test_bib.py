@@ -538,6 +538,37 @@ def test_init_asks_and_writes_a_file_the_rest_of_bib_reads_back(tmp_path, monkey
     assert bib.VmConfig().user == "admin", "return keeps the default"
 
 
+def test_init_offers_every_browser_the_rest_of_bib_accepts():
+    # The choices were a list of their own, written out before Vivaldi existed, so
+    # the one command meant to write the settings refused a supported browser.
+    by_key = {(section, key): allowed for section, key, _, _, allowed in bib.INIT_QUESTIONS}
+    single = {key for key in bibbrowsers.BROWSERS if key != bibbrowsers.ALL}
+    assert "vivaldi" in single
+    assert set(by_key[("box", "browser")]) == single, "a container holds exactly one browser"
+    assert set(by_key[("vm", "browser")]) == single | {bibbrowsers.ALL}
+
+
+def test_init_writes_answers_that_read_back_as_they_were_typed(tmp_path, monkeypatch):
+    # Written bare, YAML read some answers back as something else: a VM named 1.10
+    # became 1.1, the password 0123456 became 42798, the user "no" became false, and
+    # a share path was cut at " #".
+    path = tmp_path / "bib.yaml"
+    monkeypatch.setenv("BIB_CONFIG", str(path))
+    typed = ["chrome", "all", "1.10", "no", "0123456", "", '~/Downloads/box #2 "new"']
+    answers = iter(typed)
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
+    bib.cmd_init()
+
+    settings = bib.load_config()
+    # In the order of the questions; return kept the default for the window size.
+    read_back = [settings["BIB_BROWSER"]]
+    read_back += [
+        settings[f"BIB_VM_{key}"]
+        for key in ("BROWSER", "NAME", "USER", "PASSWORD", "DISPLAY", "SHARE")
+    ]
+    assert read_back == ["chrome", "all", "1.10", "no", "0123456", "1280x800", typed[-1]]
+
+
 def test_init_re_asks_rather_than_rejecting_a_typo(monkeypatch):
     # Seven questions, and losing the six right ones to a typo in the last is not
     # an acceptable way to answer a questionnaire.
