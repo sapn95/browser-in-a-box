@@ -6,6 +6,7 @@ so the actual command construction is asserted instead of being described.
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import os
@@ -4295,6 +4296,21 @@ def test_the_hidden_entry_runs_the_patcher_and_nothing_else(monkeypatch):
     assert called["argv"] == ["--disk", "/x", "--user", "admin"]
     # And it is not advertised: a hidden re-entry in the help is an invitation.
     assert bib.PATCH_ENTRY not in bib.build_parser().format_help()
+
+
+def test_the_patcher_is_written_in_what_the_system_python_understands():
+    # From a checkout or a `uv tool` install the patch step is run by /usr/bin/python3
+    # under sudo, because that is the one interpreter root owns. On current macOS it
+    # is 3.9, while bib itself needs 3.10, ruff targets 3.10 and the tests run on 3.10
+    # and 3.14. A `match` statement in bibpatch.py would pass all of that and fail as
+    # the last step of a build that took half an hour. The parser checks the grammar
+    # only: it knows the statements that came later, not the library calls.
+    source = Path(bibpatch.__file__).read_text(encoding="utf-8")
+    ast.parse(source, filename="bibpatch.py", feature_version=(3, 9))
+    # And the check does refuse what 3.9 cannot read, so it is not passing by default.
+    newer = "match value:\n    case 1:\n        pass\n"
+    with pytest.raises(SyntaxError):
+        ast.parse(newer, feature_version=(3, 9))
 
 
 def test_the_patcher_interpreter_is_proven_to_run_before_sudo_gets_it(monkeypatch, tmp_path):
