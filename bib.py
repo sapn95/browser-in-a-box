@@ -2573,14 +2573,18 @@ def cmd_vm_delete(tart: str, vm: VmConfig) -> None:
 # What `bib init` asks, in the order it asks. One row per question: the section it
 # lands in, the key, what to call it, the default, and the answers that are allowed
 # where the answer is a choice rather than free text.
+# The choices come from the table of browsers, not from a second list beside it:
+# the one written out here never learnt about Vivaldi, so `bib init` refused a
+# browser that every other command accepts.
+_INIT_BROWSERS = tuple(key for key in bibbrowsers.BROWSERS if key != bibbrowsers.ALL)
 INIT_QUESTIONS = (
-    ("box", "browser", "Browser for the container", "chrome", ("chrome", "firefox", "chromium")),
+    ("box", "browser", "Browser for the container", "chrome", _INIT_BROWSERS),
     (
         "vm",
         "browser",
         "Browser(s) for the macOS VM ('all' installs every one)",
         "all",
-        ("chrome", "firefox", "chromium", "all"),
+        (*_INIT_BROWSERS, bibbrowsers.ALL),
     ),
     ("vm", "name", "Name of the VM", "browser-vm", ()),
     ("vm", "user", "Guest account name", "admin", ()),
@@ -2630,7 +2634,14 @@ def cmd_init() -> None:
     ]
     for section in ("box", "vm"):
         body.append(f"\n{section}:")
-        body.extend(f"  {key}: {value}" for key, value in answers[section].items())
+        # Quoted, because a bare YAML value is not always the text that was typed:
+        # a VM named 1.10 came back as 1.1, the password 0123456 as 42798, the
+        # user "no" as false, and a share path was cut at " #". A JSON string is a
+        # YAML double-quoted one, so this needs nothing beyond the standard library.
+        body.extend(
+            f"  {key}: {json.dumps(value, ensure_ascii=False)}"
+            for key, value in answers[section].items()
+        )
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     path.write_text("\n".join(body) + "\n")
     print(f"\nWrote {path}")
