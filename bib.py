@@ -2341,6 +2341,35 @@ def launcher_command() -> str:
     return f"{shlex.quote(str(python))} {shlex.quote(str(entry))}"
 
 
+def launcher_settings(vm: VmConfig) -> dict[str, str]:
+    """The environment a click on the launcher starts 'vm open' with.
+
+    A Dock icon gets almost none of a login shell's environment, so whatever
+    'vm open' reads from it has to travel in the app. The name and the viewer
+    always do. The rest only when this shell sets it: with BIB_VM_NET=shared in a
+    profile and nothing baked in, a click started the guest bridged on en0, on the
+    network it was meant to be kept off, and with BIB_VM_SHARE the downloads went
+    to the default folder. What the settings file says is left to the file, which
+    the launcher reads at click time like any other bib, so a later edit there
+    still counts. BIB_CONFIG travels too, or that file would not be found.
+    """
+    baked = {"BIB_VM_NAME": vm.name, "BIB_VM_VIEWER": vm.viewer}
+    for name, value in (
+        ("BIB_VM_NET", vm.net),
+        ("BIB_VM_INTERFACE", vm.interface),
+        # Absolute, because the app does not start in the directory this shell is in.
+        ("BIB_VM_SHARE", str(Path(vm.share).expanduser().absolute())),
+        ("BIB_VM_USER", vm.user),
+        ("BIB_VM_CAPTURE_KEYS", vm.capture_keys),
+    ):
+        if os.environ.get(name):
+            baked[name] = value
+    named = os.environ.get("BIB_CONFIG", "")
+    if named:
+        baked["BIB_CONFIG"] = str(Path(named).expanduser().absolute())
+    return baked
+
+
 def cmd_vm_icon(tart: str, vm: VmConfig) -> None:
     """Write a clickable app that starts the guest and shows its screen.
 
@@ -2357,8 +2386,7 @@ def cmd_vm_icon(tart: str, vm: VmConfig) -> None:
         name = f"{name} ({vm.name})"
     bundle = APPS_DIR / f"{name}.app"
     settings = " ".join(
-        f"{key}={shlex.quote(value)}"
-        for key, value in (("BIB_VM_NAME", vm.name), ("BIB_VM_VIEWER", vm.viewer))
+        f"{key}={shlex.quote(value)}" for key, value in launcher_settings(vm).items()
     )
     # AppleScript rather than a shell script as the bundle's executable. A script
     # named in CFBundleExecutable is launched by LaunchServices and then simply does

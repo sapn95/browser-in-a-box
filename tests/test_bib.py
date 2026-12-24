@@ -4057,6 +4057,70 @@ def test_the_launcher_says_something_while_it_waits_and_when_it_fails(credential
     assert "-128" in script
 
 
+def _launcher_environment(monkeypatch, tmp_path):
+    """Write the launcher and return the BIB_* settings its command starts with."""
+    written = {}
+    monkeypatch.setattr(
+        bib,
+        "run",
+        lambda *a, **k: written.update(script=a[-1]) or subprocess.CompletedProcess(a, 0),
+    )
+    monkeypatch.setattr(bib, "draw_icon", lambda *a, **k: None)
+    monkeypatch.setattr(bib, "guest_answers", lambda *a, **k: False)
+    monkeypatch.setattr(bib, "APPS_DIR", tmp_path / "Applications")
+    bib.cmd_vm_icon("tart", bib.VmConfig())
+    line = next(text for text in written["script"].splitlines() if "do shell script" in text)
+    quoted = line.split("do shell script ", 1)[1]
+    command = quoted[1:-1].replace('\\"', '"').replace("\\\\", "\\")
+    words = shlex.split(command)
+    assert words[-2:] == ["vm", "open"]
+    return dict(word.split("=", 1) for word in words if word.startswith("BIB_"))
+
+
+def test_the_launcher_keeps_the_settings_a_dock_click_would_lose(
+    credentials, monkeypatch, tmp_path
+):
+    # The Dock starts the app with none of the shell profile's variables. With only
+    # the name and the viewer baked in, a guest kept behind NAT by BIB_VM_NET=shared
+    # was started bridged on en0 by a click, and its downloads went to the default
+    # folder instead of the one BIB_VM_SHARE names.
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("BIB_VM_NET", "shared")
+    monkeypatch.setenv("BIB_VM_INTERFACE", "en7")
+    monkeypatch.setenv("BIB_VM_SHARE", "work box")
+    monkeypatch.setenv("BIB_VM_USER", "worker")
+    monkeypatch.setenv("BIB_VM_CAPTURE_KEYS", "true")
+    monkeypatch.setenv("BIB_CONFIG", "other.yaml")
+    baked = _launcher_environment(monkeypatch, tmp_path)
+    # A click starts with nothing of this shell, only with what the app carries.
+    for name in [key for key in os.environ if key.startswith("BIB_")]:
+        monkeypatch.delenv(name)
+    for name, value in baked.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.chdir("/")
+    clicked = bib.VmConfig()
+    assert (clicked.net, clicked.interface) == ("shared", "en7")
+    assert (clicked.user, clicked.capture_keys) == ("worker", "true")
+    # Relative paths are made absolute: the app does not start where the shell was.
+    assert clicked.share == str(tmp_path / "work box")
+    assert bib.config_path() == tmp_path / "other.yaml"
+    assert bib.vm_run_args(clicked)[-1] == "browser-vm"
+    assert not any(arg.startswith("--net-bridged") for arg in bib.vm_run_args(clicked))
+
+
+def test_the_launcher_leaves_the_settings_file_to_the_settings_file(
+    credentials, monkeypatch, tmp_path
+):
+    # The launcher reads the settings file at click time like any other bib. Baking
+    # a value that came from the file would freeze it: an edit to the file would no
+    # longer reach the icon, and the environment wins over the file.
+    monkeypatch.setattr(bib, "CONFIG", {"BIB_VM_NET": "shared", "BIB_VM_SHARE": "~/elsewhere"})
+    assert _launcher_environment(monkeypatch, tmp_path) == {
+        "BIB_VM_NAME": "browser-vm",
+        "BIB_VM_VIEWER": "window",
+    }
+
+
 def test_the_setup_assistant_does_not_come_back_after_a_hard_stop():
     # The disk patch drops AccountInfo, which relaunches the whole assistant. macOS
     # also keeps a per-step mark in the user's own preferences, so a guest stopped
