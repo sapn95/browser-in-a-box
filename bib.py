@@ -1238,7 +1238,6 @@ def boot_once(tart: str, vm: VmConfig) -> subprocess.Popen[str]:
 def _create_offline(tart: str, vm: VmConfig) -> None:
     """Build the guest and prepare it by patching its disk, so Setup Assistant is
     never shown. Deterministic, unlike typing into it."""
-    password = guest_password(create=True)
     firstboot = _env_int("BIB_VM_FIRSTBOOT_SECS", "180", 0)  # before anything is built
     # Checked before the multi-gigabyte download rather than after it: the patch step
     # is the only part that needs any of this, and finding out at the end costs the
@@ -1253,6 +1252,11 @@ def _create_offline(tart: str, vm: VmConfig) -> None:
         find_guest_python()
     if not sudo_is_cached():
         raise Failure(f"{SUDO_MESSAGE}\nNothing has been downloaded yet.")
+    # After every check that can still stop the build, not before: this writes the
+    # password down, and a saved password wins over BIB_VM_PASSWORD from then on. A
+    # first try without a sudo credential left "admin" behind, and the second try
+    # with BIB_VM_PASSWORD=random built a guest with "admin" and never said so.
+    password = guest_password(create=True)
     # The credential is held open across the build: sudo forgets it after about
     # five minutes and the build takes thirty to sixty, so one cached at the start
     # was always gone by the time the patch step asked for it.
@@ -1424,13 +1428,14 @@ def _prepare_guest(vm: VmConfig, password: str) -> None:
 
 def _create_with_packer(tart: str, vm: VmConfig) -> None:
     packer = find_packer()
-    password = guest_password(create=True)
     if not PACKER_TEMPLATE.exists():
         raise Failure(
             f"the build template is missing at {PACKER_TEMPLATE}. It ships with every "
             "install, so this is a broken one — reinstall bib, or run bib.py from a "
             "checkout. The default path needs no template at all: unset BIB_VM_PACKER."
         )
+    # Written down only once nothing above can stop the build, as in the offline path.
+    password = guest_password(create=True)
     print(f"Building {vm.name!r} from a fresh macOS image, unattended.")
     run(packer, "init", str(PACKER_TEMPLATE))
     print("This takes a while: it installs macOS and drives Setup Assistant.")
